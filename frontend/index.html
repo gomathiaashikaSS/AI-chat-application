@@ -1,0 +1,615 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Streaming Chat App</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f2f4f8;
+        }
+
+        .app {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 270px;
+            background: #202938;
+            color: white;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sidebar h2 {
+            margin-top: 0;
+        }
+
+        button {
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            padding: 11px;
+            font-size: 14px;
+        }
+
+        .new-session {
+            background: #3478f6;
+            color: white;
+            margin-bottom: 15px;
+        }
+
+        .session-list {
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .session-item {
+            background: #344054;
+            padding: 12px;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            overflow-wrap: anywhere;
+        }
+
+        .session-item.active {
+            background: #3478f6;
+        }
+
+        .settings {
+            border-top: 1px solid #526071;
+            padding-top: 15px;
+        }
+
+        .settings input {
+            width: 100%;
+            padding: 9px;
+            margin: 8px 0;
+            border-radius: 5px;
+            border: none;
+        }
+
+        .save-key {
+            background: #16a36a;
+            color: white;
+            width: 100%;
+        }
+
+        /* Main chat */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .header {
+            background: white;
+            padding: 18px 25px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        .header h2 {
+            margin: 0;
+        }
+
+        .messages {
+            flex: 1;
+            padding: 25px;
+            overflow-y: auto;
+        }
+
+        .message {
+            max-width: 75%;
+            padding: 13px 16px;
+            margin-bottom: 15px;
+            border-radius: 10px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .user {
+            background: #3478f6;
+            color: white;
+            margin-left: auto;
+        }
+
+        .assistant {
+            background: white;
+            color: #222;
+            margin-right: auto;
+        }
+
+        .status {
+            padding: 8px 20px;
+            font-size: 13px;
+            min-height: 32px;
+            color: #555;
+        }
+
+        .status.error {
+            color: #d32f2f;
+        }
+
+        .status.success {
+            color: #16834b;
+        }
+
+        /* Message input */
+        .input-area {
+            background: white;
+            padding: 18px;
+            display: flex;
+            gap: 10px;
+            border-top: 1px solid #ddd;
+        }
+
+        .input-area textarea {
+            flex: 1;
+            resize: none;
+            height: 48px;
+            padding: 13px;
+            border: 1px solid #ccc;
+            border-radius: 7px;
+            font-family: Arial;
+        }
+
+        .send {
+            background: #3478f6;
+            color: white;
+            width: 90px;
+        }
+
+        .send:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        @media(max-width: 650px) {
+            .sidebar {
+                width: 145px;
+                padding: 10px;
+            }
+
+            .message {
+                max-width: 90%;
+            }
+
+            .header {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+        <h2>AI Chat</h2>
+
+        <button class="new-session" onclick="createSession()">
+            + New Chat
+        </button>
+
+        <h4>Sessions</h4>
+
+        <div class="session-list" id="sessionList"></div>
+
+        <div class="settings">
+            <h4>API Settings</h4>
+
+            <input
+                type="password"
+                id="apiKey"
+                placeholder="Enter API Key"
+                autocomplete="off"
+            >
+
+            <button class="save-key" onclick="saveApiKey()">
+                Save API Key
+            </button>
+        </div>
+
+    </aside>
+
+    <!-- Main chat -->
+    <main class="main">
+
+        <div class="header">
+            <h2>AI Streaming Chat</h2>
+        </div>
+
+        <div class="messages" id="messages">
+            <div class="assistant message">
+                Welcome! Create a new session and start chatting.
+            </div>
+        </div>
+
+        <div class="status" id="status">
+            Ready
+        </div>
+
+        <div class="input-area">
+
+            <textarea
+                id="messageInput"
+                placeholder="Type your message..."
+            ></textarea>
+
+            <button
+                class="send"
+                id="sendButton"
+                onclick="sendMessage()"
+            >
+                Send
+            </button>
+
+        </div>
+
+    </main>
+
+</div>
+
+<script>
+    const API_URL = "http://127.0.0.1:8000";
+
+    let currentSession = null;
+    let isStreaming = false;
+
+    let sessions = JSON.parse(
+        localStorage.getItem("chatSessions") || "[]"
+    );
+
+    function getApiKey() {
+        return sessionStorage.getItem("chatApiKey") || "";
+    }
+
+    function saveApiKey() {
+        const key = document.getElementById("apiKey").value.trim();
+
+        if (!key) {
+            showStatus("Please enter your API key.", "error");
+            return;
+        }
+
+        sessionStorage.setItem("chatApiKey", key);
+        document.getElementById("apiKey").value = "";
+
+        showStatus("API key saved for this browser session.", "success");
+    }
+
+    function getHeaders() {
+        return {
+            "Content-Type": "application/json",
+            "X-API-Key": getApiKey()
+        };
+    }
+
+    function showStatus(message, type = "") {
+        const status = document.getElementById("status");
+        status.textContent = message;
+        status.className = "status " + type;
+    }
+
+    function saveSessions() {
+        localStorage.setItem("chatSessions", JSON.stringify(sessions));
+        renderSessions();
+    }
+
+    function renderSessions() {
+        const list = document.getElementById("sessionList");
+        list.innerHTML = "";
+
+        sessions.forEach(session => {
+            const item = document.createElement("div");
+            item.className = "session-item";
+
+            if (session.id === currentSession) {
+                item.classList.add("active");
+            }
+
+            item.textContent = "Chat " + session.id.slice(0, 8);
+            item.onclick = () => openSession(session.id);
+
+            list.appendChild(item);
+        });
+    }
+
+    async function createSession() {
+        try {
+            if (!getApiKey()) {
+                showStatus("Please save your API key first.", "error");
+                return;
+            }
+
+            showStatus("Creating session...");
+
+            const response = await fetch(
+                `${API_URL}/sessions`,
+                {
+                    method: "POST",
+                    headers: getHeaders()
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(await getErrorMessage(response));
+            }
+
+            const data = await response.json();
+
+            currentSession = String(data.id);
+
+            sessions.unshift({
+                id: currentSession
+            });
+
+            saveSessions();
+
+            document.getElementById("messages").innerHTML = "";
+
+            showStatus("New session created.", "success");
+
+        } catch (error) {
+            showStatus(error.message, "error");
+        }
+    }
+
+    async function openSession(sessionId) {
+        currentSession = sessionId;
+        renderSessions();
+
+        const messagesArea = document.getElementById("messages");
+        messagesArea.innerHTML = "";
+
+        try {
+            showStatus("Loading previous messages...");
+
+            const response = await fetch(
+                `${API_URL}/sessions/${encodeURIComponent(sessionId)}/messages`,
+                {
+                    headers: getHeaders()
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(await getErrorMessage(response));
+            }
+
+            const data = await response.json();
+
+            (data.messages || []).forEach(message => {
+                addMessage(message.role, message.content);
+            });
+
+            showStatus("Previous messages loaded.", "success");
+
+        } catch (error) {
+            showStatus(error.message, "error");
+        }
+    }
+
+    function addMessage(role, content) {
+        const messagesArea = document.getElementById("messages");
+
+        const message = document.createElement("div");
+
+        message.className =
+            "message " +
+            (role === "user" ? "user" : "assistant");
+
+        // Use textContent to prevent HTML injection.
+        message.textContent = content;
+
+        messagesArea.appendChild(message);
+        messagesArea.scrollTop = messagesArea.scrollHeight;
+
+        return message;
+    }
+
+    async function getErrorMessage(response) {
+        let detail = "";
+
+        try {
+            const data = await response.json();
+            detail = data.detail || data.error || "";
+        } catch {
+            detail = "";
+        }
+
+        if (response.status === 429) {
+            const retry = response.headers.get("Retry-After");
+
+            return "Rate limit exceeded. Please try again later." +
+                (retry ? " Retry after " + retry + " seconds." : "");
+        }
+
+        if (response.status === 401 || response.status === 403) {
+            return "Authentication failed. Check your API key.";
+        }
+
+        return detail || `Request failed: HTTP ${response.status}`;
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById("messageInput");
+        const sendButton = document.getElementById("sendButton");
+
+        const message = input.value.trim();
+
+        if (!message || isStreaming) return;
+
+        if (!getApiKey()) {
+            showStatus("Please save your API key first.", "error");
+            return;
+        }
+
+        if (!currentSession) {
+            showStatus("Please create or open a session first.", "error");
+            return;
+        }
+
+        isStreaming = true;
+        sendButton.disabled = true;
+
+        addMessage("user", message);
+        input.value = "";
+
+        const assistantMessage = addMessage("assistant", "");
+        let fullResponse = "";
+
+        try {
+            showStatus("AI is generating a response...", "success");
+
+            const response = await fetch(
+                `${API_URL}/sessions/${encodeURIComponent(currentSession)}/chat`,
+                {
+                    method: "POST",
+                    headers: getHeaders(),
+                    body: JSON.stringify({
+                        message: message
+                    })
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(await getErrorMessage(response));
+            }
+
+            if (!response.body) {
+                throw new Error("Streaming is not supported by this response.");
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+
+            let buffer = "";
+            let isSSE = false;
+            let done = false;
+
+            function processChunk(chunk) {
+                if (!chunk) return;
+
+                if (chunk.startsWith("data:")) {
+                    const value = chunk.slice(5).trim();
+
+                    if (value === "[DONE]") return;
+
+                    try {
+                        const parsed = JSON.parse(value);
+
+                        if (typeof parsed === "string") {
+                            fullResponse += parsed;
+                        } else if (parsed.token !== undefined) {
+                            fullResponse += parsed.token;
+                        } else if (parsed.content !== undefined) {
+                            fullResponse += parsed.content;
+                        } else if (parsed.text !== undefined) {
+                            fullResponse += parsed.text;
+                        } else {
+                            fullResponse += value;
+                        }
+                    } catch {
+                        fullResponse += value;
+                    }
+                } else {
+                    fullResponse += chunk;
+                }
+
+                assistantMessage.textContent = fullResponse;
+
+                document.getElementById("messages").scrollTop =
+                    document.getElementById("messages").scrollHeight;
+            }
+
+            while (!done) {
+                const result = await reader.read();
+
+                done = result.done;
+
+                buffer += decoder.decode(
+                    result.value || new Uint8Array(),
+                    { stream: !done }
+                );
+
+                if (!isSSE && buffer.startsWith("data:")) {
+                    isSSE = true;
+                }
+
+                if (isSSE) {
+                    const parts = buffer.split("\n\n");
+                    buffer = parts.pop();
+
+                    parts.forEach(event => {
+                        event.split("\n").forEach(line => {
+                            if (line.startsWith("data:")) {
+                                processChunk(line);
+                            }
+                        });
+                    });
+                } else {
+                    processChunk(buffer);
+                    buffer = "";
+                }
+            }
+
+            if (buffer) {
+                if (isSSE) {
+                    buffer.split("\n").forEach(line => {
+                        if (line.startsWith("data:")) {
+                            processChunk(line);
+                        }
+                    });
+                } else {
+                    processChunk(buffer);
+                }
+            }
+
+            showStatus("Response completed.", "success");
+
+        } catch (error) {
+            assistantMessage.textContent =
+                fullResponse
+                    ? fullResponse + "\n\n[Stream interrupted: " + error.message + "]"
+                    : "Error: " + error.message;
+
+            showStatus(error.message, "error");
+
+        } finally {
+            isStreaming = false;
+            sendButton.disabled = false;
+        }
+    }
+
+    document.getElementById("messageInput").addEventListener(
+        "keydown",
+        function(event) {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+    );
+
+    renderSessions();
+</script>
+
+</body>
+</html>
